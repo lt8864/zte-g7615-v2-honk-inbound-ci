@@ -160,8 +160,21 @@ if grep -qx 'CONFIG_PACKAGE_firewall=y' .config; then
   fail=1
 fi
 
-[ "$fail" -eq 0 ] || exit 1
+# run #3 教训：DEVICE_PACKAGES 含 ip-full（MODULE_DEFAULT_ip-full=y），
+# 全局默认 ip-tiny=y，两者都 PROVIDES ip 且互相 conflicts，同样要等
+# target/linux install 组装 rootfs 时 apk 才失败。prepare 阶段断言：
+# 只要 ip-full，不要 ip-tiny。
+grep -E '^(# )?CONFIG_(PACKAGE_ip-full|PACKAGE_ip-tiny|MODULE_DEFAULT_ip-full)(=| is not set)' .config || true
+if ! grep -qx 'CONFIG_PACKAGE_ip-full=y' .config; then
+  echo "::error::CONFIG_PACKAGE_ip-full=y missing after defconfig (device packages require ip-full)."
+  fail=1
+fi
+if grep -qx 'CONFIG_PACKAGE_ip-tiny=y' .config; then
+  echo "::error::CONFIG_PACKAGE_ip-tiny=y selected alongside device ip-full; both provide ip and apk rootfs assembly will fail at target/install."
+  fail=1
+fi
 
+[ "$fail" -eq 0 ] || exit 1
 ./scripts/diffconfig.sh > "$META_DIR/diffconfig.txt" || true
 cp .config "$META_DIR/defconfig.config"
 echo "prepare OK: zte_g7615 + zte_g7615v2 + honk-inbound/luci-app-honk/vmlinux-btf-builtin selected, BTF+ccache enabled"
