@@ -295,19 +295,29 @@ jobs:
       # env: 'cargo': No such file or directory (Error 127) 失败。
       # 本 runner 磁盘 145G、honk 编完仍剩 97G，无需激进腾盘：
       # Rust 工具链与 honk target 全部保留到 Build firmware 之后，
-      # 只删源码 checkout 与 .git；再 touch honk .built 兜底，
+      # 只删 honk/包定义源码 checkout；再 touch honk .built 兜底，
       # 确保 autorebuild 不会因任何文件时间戳变化重编 honk。
-      - name: Free disk before firmware build (keep Rust toolchain)
+      # run #2 教训：绝不能删 openwrt/.git（及 feeds/*/.git）。
+      # base-files 的 VERSION=$(PKG_RELEASE)~$(lastword $(REVISION))，
+      # REVISION 由 scripts/getver.sh 从 git 推导；删 .git 后
+      # REVISION=unknown，apk 拒绝 261224.39577~unknown
+      # （info field 'version' has invalid value），world 在
+      # package/base-files 失败。磁盘剩 97G，.git 必须保留。
+      - name: Free disk before firmware build (keep Rust toolchain and .git)
         shell: bash
         run: |
           df -h /
           du -sh openwrt/build_dir openwrt/staging_dir openwrt/dl \
             openwrt/.ccache ~/.cargo ~/.rustup 2>/dev/null || true
-          rm -rf honk-src owrt-packages \
-            openwrt/.git openwrt/feeds/*/.git
+          rm -rf honk-src owrt-packages
           touch openwrt/build_dir/target-*/honk-*/.built
           command -v cargo
           cargo --version
+          test -d openwrt/.git
+          rev="$(cd openwrt && TOPDIR="$PWD" bash scripts/getver.sh)"
+          echo "REVISION=$rev"
+          test -n "$rev"
+          test "$rev" != "unknown"
           df -h /
 
       - name: Build firmware
