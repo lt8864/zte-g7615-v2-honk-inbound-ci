@@ -288,18 +288,26 @@ jobs:
             ~/.cargo/git
           key: cargo-${{ hashFiles('honk-src/Cargo.lock', 'honk-src/crates/honk-ebpf/Cargo.lock') }}
 
-      # honk 已编完校验，后续 make world 只用已生成 honk-core/apk；
-      # 删 Rust/cargo target 腾磁盘。不要删 package/daeuniverse/honk/src
-      # 与 build stamps，否则触发重编。
-      - name: Free disk before firmware build (drop Rust/cargo intermediates)
+      # honk 已编完校验。run #1 教训：删 honk 的 cargo target 会更新
+      # PKG_BUILD_DIR 时间戳，CONFIG_AUTOREBUILD 的 rdep 检查
+      # （include/package.mk: rdep PKG_BUILD_DIR -> .built）判定 honk
+      # 需重编，而此时 ~/.cargo/~/.rustup 已删，world 里重编 honk 直接
+      # env: 'cargo': No such file or directory (Error 127) 失败。
+      # 本 runner 磁盘 145G、honk 编完仍剩 97G，无需激进腾盘：
+      # Rust 工具链与 honk target 全部保留到 Build firmware 之后，
+      # 只删源码 checkout 与 .git；再 touch honk .built 兜底，
+      # 确保 autorebuild 不会因任何文件时间戳变化重编 honk。
+      - name: Free disk before firmware build (keep Rust toolchain)
         shell: bash
         run: |
           df -h /
           du -sh openwrt/build_dir openwrt/staging_dir openwrt/dl \
             openwrt/.ccache ~/.cargo ~/.rustup 2>/dev/null || true
-          rm -rf ~/.rustup ~/.cargo honk-src owrt-packages \
+          rm -rf honk-src owrt-packages \
             openwrt/.git openwrt/feeds/*/.git
-          rm -rf openwrt/build_dir/target-*/honk-*/target
+          touch openwrt/build_dir/target-*/honk-*/.built
+          command -v cargo
+          cargo --version
           df -h /
 
       - name: Build firmware
